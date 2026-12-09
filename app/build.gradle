@@ -14,6 +14,11 @@ android {
         targetSdk 34
         versionCode 1
         versionName '1.0.0'
+        // libv2ray.aar ships native code for 4 ABIs; phones only need these two.
+        // (Keeps the APK from carrying the x86/x86_64 .so files as well.)
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
     }
 
     buildTypes {
@@ -62,6 +67,12 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'com.google.code.gson:gson:2.10.1'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+    // Xray core: libv2ray.aar from 2dust/AndroidLibXrayLite v26.12.2
+    // (Xray-core, 62 MB — contains libgojni.so for arm64-v8a, armeabi-v7a,
+    // x86, x86_64 plus geoip.dat/geosite.dat). Used by vpn/TunnelCore.kt via
+    // the verified API: Libv2ray.initCoreEnv, Libv2ray.newCoreController,
+    // CoreController.startLoop(config, tunFd), stopLoop().
+    implementation files('libs/libv2ray.aar')
 
     debugImplementation 'androidx.compose.ui:ui-tooling'
 
