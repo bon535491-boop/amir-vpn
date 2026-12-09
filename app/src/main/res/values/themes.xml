@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AmirVPN" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/amir_teal</item>
+        <item name="colorPrimaryDark">@color/amir_teal_dark</item>
+        <item name="colorAccent">@color/amir_teal</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

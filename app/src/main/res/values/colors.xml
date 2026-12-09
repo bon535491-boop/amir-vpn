@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="amir_teal">#14B8A6</color>
+    <color name="amir_teal_dark">#0D9488</color>
+    <color name="amir_navy">#0B1220</color>
+    <color name="amir_navy_light">#16233A</color>
+    <color name="amir_green">#10B981</color>
+    <color name="amir_amber">#F59E0B</color>
+    <color name="amir_red">#EF4444</color>
+    <color name="amir_text_muted">#8A94A6</color>
+</resources>
