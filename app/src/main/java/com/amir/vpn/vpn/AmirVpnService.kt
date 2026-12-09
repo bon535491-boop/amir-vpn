@@ -11,10 +11,10 @@ import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.amir.vpn.MainActivity
 import com.amir.vpn.R
-import java.io.FileInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -28,13 +28,18 @@ object VpnConnectionState {
 
 /**
  * The VPN service: establishes the TUN interface, runs in the foreground so
- * Android does not kill it, and pumps packets between the TUN fd and the
- * tunnel core.
+ * Android does not kill it, and hands the TUN file descriptor to the Xray
+ * core ([XrayTunnelCore]).
  *
- * HONEST LIMIT: the pump only moves packets once a [TunnelCore] is installed.
- * [onStartCommand] refuses to connect when no core is available and reports
- * [ConnectionState.ERROR] instead of bringing up a dead TUN that would cut
- * the user's internet.
+ * Packet flow: the Xray core reads packets from the TUN fd itself (its
+ * built-in TUN inbound) and writes responses back into it — the app must
+ * NOT read from the same fd. Real upload/download counters come from the
+ * core's traffic stats, polled once a second by [statsLoop] into
+ * [TrafficMonitor]; that is what the speed chart shows.
+ *
+ * The app's own traffic is excluded from the VPN
+ * (`addDisallowedApplication`), so the core's outbound sockets can never
+ * loop back into the tunnel.
  */
 class AmirVpnService : VpnService() {
 
@@ -48,7 +53,7 @@ class AmirVpnService : VpnService() {
         private const val CHANNEL_ID = "amir_vpn"
         private const val NOTIFICATION_ID = 1
         private const val MTU = 1500
-        private const val BUFFER_SIZE = 32767
+        private const val TAG = "AmirVpnService"
 
         fun connectIntent(context: Context, serverId: String, serverName: String, configUri: String): Intent =
             Intent(context, AmirVpnService::class.java).apply {
@@ -65,7 +70,7 @@ class AmirVpnService : VpnService() {
     private val core: TunnelCore = XrayTunnelCore()
     private var tunFd: ParcelFileDescriptor? = null
     private var session: TunnelSession? = null
-    private var pumpThread: Thread? = null
+    private var statsThread: Thread? = null
     private val running = AtomicBoolean(false)
     private var uploadTotal: Long = 0
     private var downloadTotal: Long = 0
@@ -99,6 +104,13 @@ class AmirVpnService : VpnService() {
             .addDnsServer("8.8.8.8")
             .setMtu(MTU)
             .setConfigureIntent(configurePendingIntent())
+        // Our own traffic (including the core's outbound sockets) must never
+        // enter our own tunnel.
+        try {
+            builder.addDisallowedApplication(packageName)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not exclude own package from VPN: ${e.message}")
+        }
         val fd = builder.establish()
         if (fd == null) {
             VpnConnectionState.errorMessage.value = "Could not establish the VPN interface."
@@ -120,56 +132,68 @@ class AmirVpnService : VpnService() {
         uploadTotal = 0
         downloadTotal = 0
         try {
-            session = core.start(configUri, fd)
+            // The core takes ownership of the TUN fd (reads/writes it
+            // itself); this method returns once the core is running.
+            session = core.start(this, configUri, fd)
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to start tunnel: ${e.message}")
             VpnConnectionState.errorMessage.value = e.message
             VpnConnectionState.state.value = ConnectionState.ERROR
             stopTunnel()
             return
         }
         running.set(true)
-        pumpThread = thread(name = "amir-vpn-pump", isDaemon = true) { pumpLoop(fd) }
+        statsThread = thread(name = "amir-vpn-stats", isDaemon = true) { statsLoop() }
         VpnConnectionState.state.value = ConnectionState.CONNECTED
     }
 
     /**
-     * Reads packets the device sends into the TUN interface (upload) and hands
-     * them to the core; the core returns packets addressed to the device
-     * (download), which are written back into TUN. Byte counters feed
-     * [TrafficMonitor] — that is what the speed chart shows.
-     *
-     * NOTE: with the stock [XrayTunnelCore] this loop is only reached after a
-     * real core is wired; see TunnelCore.kt.
+     * Polls the core's real traffic counters once a second and feeds the
+     * running totals into [TrafficMonitor] — that is what the speed chart
+     * shows. The core's counters reset on every read, so the deltas are
+     * accumulated here.
      */
-    private fun pumpLoop(fd: ParcelFileDescriptor) {
-        val input = FileInputStream(fd.fileDescriptor)
-        val buffer = ByteArray(BUFFER_SIZE)
+    private fun statsLoop() {
         try {
             while (running.get()) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                if (read == 0) continue
-                uploadTotal += read
+                Thread.sleep(1000)
+                val delta = try {
+                    session?.pollStats()
+                } catch (_: Exception) {
+                    null
+                }
+                if (delta != null) {
+                    uploadTotal += delta.first
+                    downloadTotal += delta.second
+                }
+                // Even with no traffic this keeps the connected-seconds
+                // timer in TrafficMonitor ticking.
                 TrafficMonitor.addBytes(uploadTotal, downloadTotal)
-                // A real core consumes the packet here and returns response
-                // packets, which are written back into TUN (download).
-                // session?.writePacket(buffer.copyOf(read))
             }
-        } catch (_: Exception) {
-            // TUN closed (disconnect / revoke) — fall through to cleanup.
-        } finally {
-            try { input.close() } catch (_: Exception) { }
+        } catch (_: InterruptedException) {
+            // Stopping — fall through to cleanup.
         }
     }
 
     private fun stopTunnel() {
         running.set(false)
-        try { session?.stop() } catch (_: Exception) { }
+        try {
+            session?.stop()
+        } catch (_: Exception) {
+        }
         session = null
-        try { tunFd?.close() } catch (_: Exception) { }
+        // Give the core a moment to release the TUN fd before closing it.
+        try {
+            Thread.sleep(100)
+        } catch (_: InterruptedException) {
+        }
+        try {
+            tunFd?.close()
+        } catch (_: Exception) {
+        }
         tunFd = null
-        pumpThread?.interrupt()
-        pumpThread = null
+        statsThread?.interrupt()
+        statsThread = null
         VpnConnectionState.state.value = ConnectionState.DISCONNECTED
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
