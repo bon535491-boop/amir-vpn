@@ -70,7 +70,8 @@ object SubscriptionImporter {
         }
     }
 
-    private fun parseVless(link: String): Server? = try {
+    private fun parseVless(link: String): Server? {
+        return try {
         val uri = URI(link)
         val uuid = uri.userInfo?.substringBefore("@").orEmpty()
         if (uuid.isBlank()) return null
@@ -87,8 +88,10 @@ object SubscriptionImporter {
     } catch (_: Exception) {
         null
     }
+    }
 
-    private fun parseVmess(link: String): Server? = try {
+    private fun parseVmess(link: String): Server? {
+        return try {
         val payload = link.removePrefix("vmess://").trim()
         val json = String(Base64.decode(payload, Base64.DEFAULT), Charsets.UTF_8)
         val obj = JsonParser.parseString(json).asJsonObject
@@ -107,8 +110,10 @@ object SubscriptionImporter {
     } catch (_: Exception) {
         null
     }
+    }
 
-    private fun parseTrojan(link: String): Server? = try {
+    private fun parseTrojan(link: String): Server? {
+        return try {
         val uri = URI(link)
         if (uri.host.isNullOrBlank()) return null
         Server(
@@ -124,8 +129,10 @@ object SubscriptionImporter {
     } catch (_: Exception) {
         null
     }
+    }
 
-    private fun parseShadowsocks(link: String): Server? = try {
+    private fun parseShadowsocks(link: String): Server? {
+        return try {
         val withoutScheme = link.removePrefix("ss://")
         val main = withoutScheme.substringBefore("#")
         val name = withoutScheme.substringAfter("#", "").let { decode(it) }
@@ -153,6 +160,7 @@ object SubscriptionImporter {
         )
     } catch (_: Exception) {
         null
+    }
     }
 
     private fun decode(value: String): String = try {
