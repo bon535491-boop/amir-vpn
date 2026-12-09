@@ -1,17 +1,11 @@
-buildscript {
-    ext {
-        kotlin_version = '2.0.21'
-        agp_version = '8.5.2'
-    }
-    repositories {
-        google()
-        mavenCentral()
-    }
-    dependencies {
-        classpath "com.android.tools.build:gradle:$agp_version"
-        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
-        classpath "org.jetbrains.kotlin:kotlin-compose-compiler-gradle-plugin:$kotlin_version"
-    }
+// Plugins are resolved by version from the Gradle Plugin Portal
+// (see settings.gradle pluginManagement). The old buildscript classpath
+// referenced org.jetbrains.kotlin:kotlin-compose-compiler-gradle-plugin:2.0.21,
+// an artifact that does not exist, which broke every GitHub Actions build.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+    id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21' apply false
 }
 
 task clean(type: Delete) {
